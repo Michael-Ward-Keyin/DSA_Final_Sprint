@@ -1,0 +1,100 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <title>BST Builder (API client)</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <style>
+    body{font-family:system-ui,Segoe UI,Roboto,Arial,sans-serif;max-width:860px;margin:2rem auto;padding:0 1rem}
+    input,button{font-size:1rem;padding:.6rem .8rem}
+    .row{display:flex;gap:.5rem;flex-wrap:wrap}
+    pre{background:#f7f7f9;border:1px solid #eee;padding:1rem;overflow:auto}
+    .card{border:1px solid #e5e7eb;border-radius:10px;padding:1rem;margin:.6rem 0}
+    .error{color:#b91c1c;background:#fee2e2;border:1px solid #fecaca;padding:.6rem .8rem;border-radius:8px;display:none}
+    svg{width:100%; height:320px; border:1px dashed #ddd; border-radius:10px}
+  </style>
+</head>
+<body>
+  <h1>Binary Search Tree Builder</h1>
+  <div class="row">
+    <input id="numbers" placeholder="e.g. 7, 3, 9, 1, 5" style="flex:1" />
+    <button id="submit">Submit</button>
+    <button id="showPrev">Show Previous</button>
+  </div>
+
+  <div id="err" class="error"></div>
+
+  <h2>Result (JSON)</h2>
+  <pre id="json">(nothing yet)</pre>
+
+  <h2>Visualization</h2>
+  <svg id="treeSvg"></svg>
+
+  <h2>Previous Trees</h2>
+  <div id="previous"></div>
+
+<script>
+const API = "http://localhost:8080/api";
+const q = s => document.querySelector(s);
+const numbersEl = q('#numbers'), jsonEl = q('#json'), errEl = q('#err');
+const svg = q('#treeSvg'), prevEl = q('#previous');
+
+q('#submit').onclick = async () => {
+  errEl.style.display = 'none';
+  const numbers = numbersEl.value.trim();
+  if(!numbers){ showErr("Please enter numbers."); return; }
+  jsonEl.textContent = "Processing...";
+  try{
+    const res = await fetch(`${API}/trees`, {
+      method:'POST',
+      headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({ numbers })
+    });
+    const data = await res.json();
+    if(!res.ok){ showErr(data.message || 'Bad Request'); jsonEl.textContent='(error)'; clearSvg(); return;}
+    jsonEl.textContent = JSON.stringify(data.tree, null, 2);
+    drawTree(data.tree);
+  }catch(e){ showErr(e.message || 'Network error'); }
+};
+
+q('#showPrev').onclick = loadPrevious;
+
+async function loadPrevious(){
+  errEl.style.display = 'none';
+  prevEl.innerHTML = 'Loading...';
+  try{
+    const res = await fetch(`${API}/trees`);
+    const list = await res.json();
+    prevEl.innerHTML = '';
+    list.forEach(rec => {
+      const card = document.createElement('div'); card.className='card';
+      const title = document.createElement('div');
+      title.innerHTML = `<strong>Input:</strong> ${rec.inputNumbers} <span style="color:#6b7280">${rec.createdAt}</span>`;
+      const pre = document.createElement('pre'); pre.textContent = rec.treeJson;
+      card.append(title, pre); prevEl.append(card);
+    });
+  }catch(e){ showErr('Failed to load previous: ' + e.message); }
+}
+
+function showErr(msg){ errEl.textContent = msg; errEl.style.display='block'; }
+function clearSvg(){ while(svg.firstChild) svg.removeChild(svg.firstChild); }
+
+function drawTree(root){
+  clearSvg();
+  if(!root) return;
+  const levels = [];
+  (function walk(n,d,p){ if(!n) return; (levels[d]=levels[d]||[]).push({n,p}); walk(n.left,d+1,p*2); walk(n.right,d+1,p*2+1); })(root,0,1);
+  const width = svg.clientWidth || 800, hStep = 70, height = Math.max(220, levels.length*hStep+40);
+  svg.setAttribute('viewBox', `0 0 ${width} ${height}`);
+  const pos = new Map();
+  levels.forEach((arr,d) => arr.forEach(({n,p}) => pos.set(n, { x:(width/(Math.pow(2,d)+1))*p, y:40+d*hStep })));
+  function line(a,b){ const L = el('line',{x1:a.x,y1:a.y,x2:b.x,y2:b.y,stroke:'#999'}); svg.appendChild(L); }
+  function node(pt,val){ const g = el('g',{}); g.append(el('circle',{cx:pt.x,cy:pt.y,r:18,fill:'#fff',stroke:'#333'}), el('text',{x:pt.x,y:pt.y+5,'text-anchor':'middle','font-size':14},val)); svg.appendChild(g); }
+  function drawEdges(n){ if(!n) return; if(n.left){ line(pos.get(n), pos.get(n.left)); drawEdges(n.left); } if(n.right){ line(pos.get(n), pos.get(n.right)); drawEdges(n.right); } }
+  function drawNodes(n){ if(!n) return; node(pos.get(n), n.value); drawNodes(n.left); drawNodes(n.right); }
+  drawEdges(root); drawNodes(root);
+  function el(tag, attrs, text){ const e = document.createElementNS("http://www.w3.org/2000/svg", tag); for(const k in attrs) e.setAttribute(k, attrs[k]); if(text!=null) e.textContent=text; return e; }
+}
+</script>
+</body>
+</html>
